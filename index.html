@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flip Timer">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Flip Timer</title>
+<style>
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+  :root{
+    --card-w: clamp(100px, 34vw, 190px);
+    --card-h: calc(var(--card-w) * 1.34);
+    --radius: calc(var(--card-w) * 0.14);
+    --ink:#d9d9dc;
+    --ink-dim:#8b8b90;
+    --accent:#ff453a;
+    --flip-ms: 560ms;
+  }
+
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    min-height:100dvh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding: 26px 18px calc(26px + env(safe-area-inset-bottom));
+    background:
+      radial-gradient(120% 80% at 50% 0%, #1a1a1f 0%, #0b0b0d 55%, #000 100%);
+    color:#f2f2f5;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    overflow-x:hidden;
+  }
+
+  /* ---------- page frame ---------- */
+  .app{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap: clamp(14px, 3vh, 34px);
+    width:100%;
+  }
+  .stage{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap: clamp(10px, 2.2vh, 22px);
+  }
+
+  /* ---------- top meta line ---------- */
+  .meta{
+    display:flex; align-items:center; gap:10px;
+    font-size:12px; letter-spacing:.22em; text-transform:uppercase;
+    color:var(--ink-dim); font-weight:600;
+    min-height:16px;
+  }
+  .meta .dot{ width:4px; height:4px; border-radius:50%; background:var(--ink-dim); opacity:.6; }
+  #status{ color:#f2f2f5; }
+  body.running #status{ color:#e6e6ea; }
+  body.done #status{ color:var(--accent); }
+
+  /* ---------- clock ---------- */
+  .clock{
+    display:flex; align-items:center; justify-content:center;
+    gap: clamp(8px, 2.4vw, 20px);
+  }
+  .unit{ display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .unit-label{
+    font-size:10px; letter-spacing:.24em; text-transform:uppercase;
+    color:#6e6e75; font-weight:700;
+  }
+
+  /* ---------- quote under the timer ---------- */
+  .quote{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:7px;
+    width:min(94%, 470px);
+    min-height: 64px;
+    margin-top: clamp(2px, 1vh, 12px);
+    text-align:center;
+    opacity:1;
+    transform: translateY(0);
+    filter: blur(0);
+    transition: opacity .75s cubic-bezier(.4,0,.2,1),
+                transform .75s cubic-bezier(.4,0,.2,1),
+                filter .75s cubic-bezier(.4,0,.2,1);
+    will-change: opacity, transform;
+  }
+  .quote.is-out{ opacity:0; transform: translateY(7px); filter: blur(3px); }
+
+  .quote-text{
+    margin:0;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-size: clamp(13px, 3.5vw, 17px);
+    line-height: 1.52;
+    letter-spacing: .01em;
+    color:#ffffff;
+    text-wrap: balance;
+  }
+  .quote-author{
+    margin:0;
+    font-size: 9.5px;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: rgba(255,255,255,.42);
+  }
+
+  .card{
+    position:relative;
+    width:var(--card-w);
+    height:var(--card-h);
+    perspective: calc(var(--card-h) * 6);
+  }
+
+  .half{
+    position:absolute; left:0; width:100%; height:50%;
+    overflow:hidden;
+    backface-visibility:hidden;
+  }
+  .half span{
+    position:absolute; left:0; width:100%;
+    height:var(--card-h);
+    line-height:var(--card-h);
+    text-align:center;
+    font-family:"Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: calc(var(--card-w) * 0.79);
+    font-weight:700;
+    letter-spacing:-.045em;
+    color:var(--ink);
+    font-variant-numeric: tabular-nums;
+    user-select:none;
+  }
+
+  .top, .flip-top{
+    top:0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: linear-gradient(180deg, #2a2a2e 0%, #202024 100%);
+  }
+  .bottom, .flip-bottom{
+    bottom:0;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: linear-gradient(180deg, #191919 0%, #101012 100%);
+    box-shadow: 0 26px 42px rgba(0,0,0,.55);
+  }
+  .top span, .flip-top span{ top:0; }
+  .bottom span, .flip-bottom span{ top: calc(var(--card-h) * -0.5); }
+
+  /* shading: top half slightly lit, bottom half in shadow */
+  .bottom::after, .flip-bottom::after{
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(180deg, rgba(0,0,0,.30), rgba(0,0,0,0));
+    pointer-events:none;
+  }
+
+  .flip-top{
+    transform-origin: bottom center;
+    transform: rotateX(0deg);
+    z-index:3;
+  }
+  .flip-bottom{
+    transform-origin: top center;
+    transform: rotateX(90deg);
+    z-index:2;
+  }
+
+  .card.flipping .flip-top{
+    animation: flipTop var(--flip-ms) cubic-bezier(.34,.02,.34,1) forwards;
+  }
+  .card.flipping .flip-bottom{
+    animation: flipBottom var(--flip-ms) cubic-bezier(.34,.02,.34,1) forwards;
+  }
+  @keyframes flipTop{
+    0%{ transform: rotateX(0deg); filter:brightness(1); }
+    100%{ transform: rotateX(-90deg); filter:brightness(.72); }
+  }
+  @keyframes flipBottom{
+    0%{ transform: rotateX(90deg); filter:brightness(.72); }
+    100%{ transform: rotateX(0deg); filter:brightness(1); }
+  }
+
+  /* the seam between the two halves */
+  .card::after{
+    content:"";
+    position:absolute; left:0; right:0; top:calc(50% - 1px);
+    height:2px; z-index:6; pointer-events:none;
+    background: linear-gradient(180deg, rgba(0,0,0,.75), rgba(0,0,0,.55));
+  }
+
+  .colon{
+    display:flex; flex-direction:column; gap: calc(var(--card-h) * 0.16);
+    padding-bottom: 8px;
+  }
+  .colon i{
+    width: calc(var(--card-w) * 0.075); height: calc(var(--card-w) * 0.075);
+    border-radius:50%; background:#4a4a50; display:block;
+  }
+  body.running .colon i{ background:#8e8e96; }
+
+  /* ---------- time up state ---------- */
+  body.done .half span{ color:#ff6b62; }
+  body.done .card{ animation: pulse 900ms ease-in-out infinite; }
+  @keyframes pulse{ 50%{ transform: scale(.985); } }
+
+  /* ---------- session chip: subject + progress ring (focus mode) ---------- */
+  .session{
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    z-index: 20;
+    display: none;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.10);
+    background: rgba(255,255,255,.045);
+    backdrop-filter: blur(6px);
+  }
+  body.active .session{ display: flex; }
+  .session-name{
+    font-size: 9.5px;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #e9e9ee;
+    max-width: 132px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ring{ width: 24px; height: 24px; transform: rotate(-90deg); flex: none; }
+  .ring circle{ fill: none; stroke-width: 3; }
+  .ring-track{ stroke: rgba(255,255,255,.13); }
+  .ring-bar{
+    stroke: #ffffff;
+    stroke-linecap: round;
+    stroke-dasharray: 94.25;
+    stroke-dashoffset: 94.25;
+    transition: stroke-dashoffset .35s linear;
+  }
+
+  /* ---------- top-left buttons ---------- */
+  .topbar{
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top));
+    left: calc(14px + env(safe-area-inset-left));
+    z-index: 21;
+    display: flex;
+    gap: 8px;
+  }
+  .back, .rotate{
+    width: 44px; height: 44px;
+    display: none; place-items: center;
+    appearance: none; cursor: pointer;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.06);
+    color: #d5d5da;
+    transition: background .16s, color .16s, transform .1s;
+  }
+  .rotate{ display: grid; }
+  .back:hover, .rotate:hover{ background: rgba(255,255,255,.13); color:#fff; }
+  .back:active, .rotate:active{ transform: scale(.94); }
+  .back svg, .rotate svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .rotate[aria-pressed="true"]{ background: rgba(255,255,255,.16); color:#fff; border-color: rgba(255,255,255,.35); }
+
+  /* focus mode: timer only, no presets, no buttons */
+  body.active .back{ display: grid; }
+  body.active .controls{ display: none; }
+  body.active .hint{ display: none; }
+  body.active .app{ gap: 0; }
+
+  /* ---------- controls ---------- */
+  .controls{
+    display:flex; flex-direction:column; align-items:center;
+    gap: clamp(10px, 1.8vh, 18px);
+    width:min(100%, 460px);
+  }
+
+  .presets{
+    display:flex; flex-wrap:wrap; justify-content:center;
+    gap:8px; width:100%;
+  }
+  .chip{
+    appearance:none; cursor:pointer;
+    padding:8px 12px;
+    border-radius:999px;
+    border:1px solid rgba(255,255,255,.13);
+    background:rgba(255,255,255,.045);
+    color:#c9c9cf;
+    font: inherit; font-size:12.5px; font-weight:600;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    transition: background .16s, color .16s, border-color .16s, transform .1s;
+  }
+  .chip:hover{ background:rgba(255,255,255,.09); color:#fff; }
+  .chip:active{ transform:scale(.96); }
+  .chip[aria-pressed="true"]{
+    background:#f2f2f5; border-color:#f2f2f5; color:#0b0b0d;
+  }
+  .chip.subj[aria-pressed="true"]{
+    background:rgba(255,255,255,.10);
+    border-color:rgba(255,255,255,.55);
+    color:#ffffff;
+  }
+  .group-label{
+    width:100%;
+    text-align:center;
+    font-size:9px; letter-spacing:.22em; text-transform:uppercase;
+    color:#5a5a61; font-weight:700;
+    margin-bottom:-4px;
+  }
+
+  .row{ display:flex; align-items:center; gap:12px; }
+
+  .btn{
+    appearance:none; cursor:pointer; border:none;
+    font: inherit; font-weight:700;
+    border-radius:999px;
+    transition: transform .1s, background .16s, color .16s, opacity .16s;
+  }
+  .btn:active{ transform:scale(.97); }
+
+  .primary{
+    min-width: 168px;
+    padding:15px 30px;
+    font-size:15px; letter-spacing:.06em; text-transform:uppercase;
+    background:#f2f2f5; color:#0b0b0d;
+    box-shadow:0 10px 26px rgba(255,255,255,.10);
+  }
+  .primary:hover{ background:#fff; }
+  body.running .primary{ background:#cfcfd6; color:#0b0b0d; }
+
+  .ghost{
+    width:52px; height:52px;
+    display:grid; place-items:center;
+    background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.12);
+    color:#d5d5da;
+  }
+  .ghost:hover{ background:rgba(255,255,255,.12); color:#fff; }
+  .ghost svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+  .hint{
+    font-size:10.5px; color:#5a5a61; letter-spacing:.06em; text-align:center;
+    margin:0;
+  }
+
+  footer{
+    position:fixed; bottom:calc(5px + env(safe-area-inset-bottom)); left:0; right:0;
+    text-align:center; font-size:10px; letter-spacing:.1em;
+    color:#3d3d43; pointer-events:none;
+  }
+
+  @media (min-width: 900px){
+    :root{ --card-w: 224px; }
+    body{ gap: 38px; }
+  }
+  @media (max-height: 660px){
+    :root{ --card-w: clamp(88px, 31vw, 150px); }
+    .hint{ display:none; }
+  }
+  /* short portrait phones: compact rows so nothing runs off the screen */
+  @media (max-height: 760px) and (orientation: portrait){
+    body{ padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+    .quote{ min-height: 50px; gap: 5px; }
+    .quote-text{ font-size: 12px; line-height: 1.45; }
+    .quote-author{ font-size: 8.5px; letter-spacing: .16em; }
+    .chip{ padding: 6px 10px; font-size: 11.5px; }
+    .primary{ padding: 12px 24px; font-size: 13px; }
+    .ghost{ width: 44px; height: 44px; }
+    .presets{
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      justify-content: flex-start;
+      width: 100%;
+      padding: 2px 0 4px;
+      scrollbar-width: none;
+    }
+    .presets::-webkit-scrollbar{ display: none; }
+    .hint{ display: none; }
+  }
+  /* ---------- landscape: digits sized from height, controls beside them ---------- */
+  @media (orientation: landscape) and (max-height: 560px){
+    :root{
+      --card-h: clamp(104px, 56vh, 260px);
+      --card-w: calc(var(--card-h) / 1.32);
+      --radius: calc(var(--card-w) * 0.14);
+    }
+    body{
+      padding: 10px calc(18px + env(safe-area-inset-right)) 10px calc(18px + env(safe-area-inset-left));
+    }
+    .app{
+      flex-direction: row;
+      justify-content: center;
+      align-items: center;
+      gap: clamp(18px, 4vw, 56px);
+    }
+    .stage{ gap: clamp(8px, 2vh, 16px); }
+    .meta{ font-size: 10px; letter-spacing: .18em; }
+    .clock{ gap: clamp(6px, 1.6vw, 16px); }
+    .unit{ gap: 6px; }
+    .unit-label{ font-size: 9px; letter-spacing: .18em; }
+    .colon{ padding-bottom: 0; gap: calc(var(--card-h) * 0.13); }
+    .session{ top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); padding: 5px 7px 5px 10px; gap: 7px; }
+    .session-name{ font-size: 8.5px; max-width: 110px; }
+    .ring{ width: 20px; height: 20px; }
+    .group-label{ font-size: 8.5px; }
+    .chip.subj{ padding: 6px 10px; font-size: 11.5px; }
+    .quote{ min-height: 44px; gap: 4px; margin-top: 2px; width: min(100%, 420px); }
+    .quote-text{ font-size: 11.5px; line-height: 1.45; }
+    .quote-author{ font-size: 8.5px; letter-spacing: .16em; }
+
+    .controls{
+      width: clamp(210px, 30vw, 330px);
+      gap: 12px;
+      align-items: stretch;
+    }
+    .presets{ gap: 6px; }
+    .chip{ padding: 7px 11px; font-size: 12px; }
+    .row{ gap: 8px; }
+    .primary{ flex: 1; min-width: 0; padding: 13px 18px; font-size: 13px; }
+    .ghost{ width: 44px; height: 44px; }
+    .hint{ display: none; }
+    footer{ display: none; }
+    .topbar{ top: calc(8px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); gap: 6px; }
+    .back, .rotate{ width: 40px; height: 40px; }
+  }
+
+  /* ---------- forced landscape: same layout as a real landscape screen ---------- */
+  body.force-land{
+    --card-h: clamp(104px, 56vw, 260px);
+    --card-w: calc(var(--card-h) / 1.32);
+    --radius: calc(var(--card-w) * 0.14);
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vh;
+    height: 100vw;
+    min-height: 0;
+    transform-origin: 0 0;
+    transform: rotate(90deg) translateY(-100%);
+    overflow: hidden;
+    padding: 10px 18px;
+  }
+  body.force-land .app{
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: clamp(18px, 4vh, 56px);
+  }
+  body.force-land .stage{ gap: clamp(8px, 2vw, 16px); }
+  body.force-land .meta{ font-size: 10px; letter-spacing: .18em; }
+  body.force-land .clock{ gap: clamp(6px, 1.6vh, 16px); }
+  body.force-land .unit{ gap: 6px; }
+  body.force-land .unit-label{ font-size: 9px; letter-spacing: .18em; }
+  body.force-land .colon{ padding-bottom: 0; gap: calc(var(--card-h) * 0.13); }
+  body.force-land .quote{ min-height: 44px; gap: 4px; margin-top: 2px; width: min(100%, 420px); }
+  body.force-land .quote-text{ font-size: 11.5px; line-height: 1.45; }
+  body.force-land .quote-author{ font-size: 8.5px; letter-spacing: .16em; }
+  body.force-land .controls{ width: clamp(200px, 30vh, 330px); gap: 12px; align-items: stretch; }
+  body.force-land .presets{ gap: 6px; flex-wrap: wrap; overflow: visible; }
+  body.force-land .group-label{ font-size: 8.5px; }
+  body.force-land .chip{ padding: 7px 11px; font-size: 12px; }
+  body.force-land .chip.subj{ padding: 6px 10px; font-size: 11.5px; }
+  body.force-land .row{ gap: 8px; }
+  body.force-land .primary{ flex: 1; min-width: 0; padding: 13px 18px; font-size: 13px; }
+  body.force-land .ghost{ width: 44px; height: 44px; }
+  body.force-land .hint{ display: none; }
+  body.force-land footer{ display: none; }
+  body.force-land .topbar{ top: calc(8px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); gap: 6px; }
+  body.force-land .back, body.force-land .rotate{ width: 40px; height: 40px; }
+  body.force-land .session{ top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); padding: 5px 7px 5px 10px; gap: 7px; }
+  body.force-land .session-name{ font-size: 8.5px; max-width: 110px; }
+  body.force-land .ring{ width: 20px; height: 20px; }
+
+  @media (prefers-reduced-motion: reduce){
+    .card.flipping .flip-top, .card.flipping .flip-bottom{ animation-duration: 1ms; }
+    body.done .card{ animation:none; }
+  }
+</style>
+</head>
+<body>
+  <div class="session" id="session" aria-live="polite">
+    <span class="session-name" id="sessionName">Physics</span>
+    <svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle class="ring-track" cx="18" cy="18" r="15"></circle>
+      <circle class="ring-bar" id="ringBar" cx="18" cy="18" r="15"></circle>
+    </svg>
+  </div>
+
+  <div class="topbar">
+    <button class="back" id="backBtn" type="button" aria-label="Stop timer and go back">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12H5"/>
+        <path d="M12 19l-7-7 7-7"/>
+      </svg>
+    </button>
+    <button class="rotate" id="rotateBtn" type="button" aria-pressed="false" aria-label="Rotate to landscape" title="Rotate to landscape">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="8" y="2.5" width="8" height="13" rx="2"/>
+        <path d="M4.5 21.5a9 9 0 0 0 15 0"/>
+        <path d="M19.5 17.5v4h-4"/>
+      </svg>
+    </button>
+  </div>
+
+<div class="app">
+  <div class="stage">
+
+  <div class="meta">
+    <span id="today">2026/12/12</span>
+    <span class="dot"></span>
+    <span id="status">Ready</span>
+  </div>
+
+  <main class="clock" role="timer" aria-live="off" aria-label="Countdown timer">
+    <div class="unit">
+      <div class="card" id="cardMin" data-role="minutes">
+        <div class="half top"><span>25</span></div>
+        <div class="half bottom"><span>25</span></div>
+        <div class="half flip-top"><span>25</span></div>
+        <div class="half flip-bottom"><span>25</span></div>
+      </div>
+      <div class="unit-label">Minutes</div>
+    </div>
+
+    <div class="colon" aria-hidden="true"><i></i><i></i></div>
+
+    <div class="unit">
+      <div class="card" id="cardSec" data-role="seconds">
+        <div class="half top"><span>00</span></div>
+        <div class="half bottom"><span>00</span></div>
+        <div class="half flip-top"><span>00</span></div>
+        <div class="half flip-bottom"><span>00</span></div>
+      </div>
+      <div class="unit-label">Seconds</div>
+    </div>
+  </main>
+
+  <figure class="quote" id="quote" aria-live="polite">
+    <blockquote class="quote-text" id="quoteText">You have power over your mind — not outside events. Realize this, and you will find strength.</blockquote>
+    <figcaption class="quote-author" id="quoteAuthor">Marcus Aurelius</figcaption>
+  </figure>
+  </div>
+
+  <div class="controls">
+    <div class="group-label">Subject</div>
+    <div class="subjects" id="subjects" role="group" aria-label="Choose a subject"></div>
+    <div class="presets" id="presets" role="group" aria-label="Preset durations"></div>
+
+    <div class="row">
+      <button class="btn primary" id="startBtn" type="button">Start</button>
+      <button class="btn ghost" id="resetBtn" type="button" aria-label="Reset timer" title="Reset (R)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7"/>
+          <path d="M3 4v5h5"/>
+        </svg>
+      </button>
+    </div>
+
+    <p class="hint">Tap a card to add time · Space to start</p>
+  </div>
+</div>
+
+  <footer id="stamp">flip timer · v1.7</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var MAX_MIN = 60;
+
+  /* ---------- quotes ---------- */
+  var QUOTES = [
+    ["You have power over your mind — not outside events. Realize this, and you will find strength.", "Marcus Aurelius"],
+    ["The impediment to action advances action. What stands in the way becomes the way.", "Marcus Aurelius"],
+    ["Waste no more time arguing what a good man should be. Be one.", "Marcus Aurelius"],
+    ["It is not that we have a short time to live, but that we waste much of it.", "Seneca"],
+    ["While we are postponing, life speeds by.", "Seneca"],
+    ["Begin at once to live, and count each separate day as a separate life.", "Seneca"],
+    ["First say to yourself what you would be; and then do what you have to do.", "Epictetus"],
+    ["No man is free who is not master of himself.", "Epictetus"],
+    ["A journey of a thousand miles begins with a single step.", "Lao Tzu"],
+    ["When I let go of what I am, I become what I might be.", "Lao Tzu"],
+    ["As you start to walk on the way, the way appears.", "Rumi"],
+    ["Let yourself be silently drawn by what you truly love. It will not lead you astray.", "Rumi"],
+    ["Nothing great was ever achieved without enthusiasm.", "Ralph Waldo Emerson"],
+    ["Great works are performed not by strength but by perseverance.", "Samuel Johnson"],
+    ["Well done is better than well said.", "Benjamin Franklin"],
+    ["Energy and persistence conquer all things.", "Benjamin Franklin"],
+    ["Excellence is not an act, but a habit.", "Will Durant"],
+    ["Arise, awake, and stop not till the goal is reached.", "Swami Vivekananda"],
+    ["Take up one idea. Make that one idea your life.", "Swami Vivekananda"],
+    ["Dream is not that which you see while sleeping, it is something that does not let you sleep.", "A. P. J. Abdul Kalam"],
+    ["Strength does not come from physical capacity. It comes from an indomitable will.", "Mahatma Gandhi"],
+    ["You can't cross the sea merely by standing and staring at the water.", "Rabindranath Tagore"],
+    ["I don't believe in taking right decisions. I take decisions and then make them right.", "Ratan Tata"],
+    ["It always seems impossible until it's done.", "Nelson Mandela"],
+    ["Do what you can, with what you have, where you are.", "Theodore Roosevelt"],
+    ["Nothing in life is to be feared, it is only to be understood.", "Marie Curie"],
+    ["The only way to do great work is to love what you do.", "Steve Jobs"],
+    ["Don't count the days, make the days count.", "Muhammad Ali"],
+    ["Fall seven times, stand up eight.", "Japanese proverb"],
+    ["The best time to plant a tree was twenty years ago. The second best time is now.", "Proverb"],
+    ["If you want to go fast, go alone. If you want to go far, go together.", "African proverb"],
+    ["How wonderful it is that nobody need wait a single moment before starting to improve the world.", "Anne Frank"]
+  ];
+
+  /* ---------- flip card ---------- */
+  function makeCard(el) {
+    var top = el.querySelector(".top span");
+    var bottom = el.querySelector(".bottom span");
+    var ftop = el.querySelector(".flip-top span");
+    var fbottom = el.querySelector(".flip-bottom span");
+    var current = null;
+    var settle = null;
+
+    return {
+      set: function (value, animate) {
+        var v = String(value).padStart(2, "0");
+        if (v === current) return;
+        var old = current;
+        current = v;
+
+        if (!animate || old === null) {
+          top.textContent = v;
+          bottom.textContent = v;
+          ftop.textContent = v;
+          fbottom.textContent = v;
+          return;
+        }
+
+        // old value on the falling leaf, new value underneath it
+        ftop.textContent = old;
+        fbottom.textContent = v;
+        top.textContent = v;
+        bottom.textContent = old;
+
+        el.classList.remove("flipping");
+        void el.offsetWidth;          // restart the animation
+        el.classList.add("flipping");
+
+        clearTimeout(settle);
+        settle = setTimeout(function () {
+          bottom.textContent = v;
+          ftop.textContent = v;
+          fbottom.textContent = v;
+          el.classList.remove("flipping");
+        }, 580);
+      },
+      value: function () { return current; }
+    };
+  }
+
+  var cardMin = makeCard(document.getElementById("cardMin"));
+  var cardSec = makeCard(document.getElementById("cardSec"));
+
+  var statusEl = document.getElementById("status");
+  var todayEl = document.getElementById("today");
+  var startBtn = document.getElementById("startBtn");
+  var backBtn = document.getElementById("backBtn");
+  var rotateBtn = document.getElementById("rotateBtn");
+  var subjectsEl = document.getElementById("subjects");
+  var sessionEl = document.getElementById("session");
+  var sessionName = document.getElementById("sessionName");
+  var ringBar = document.getElementById("ringBar");
+  var resetBtn = document.getElementById("resetBtn");
+  var presetsEl = document.getElementById("presets");
+
+  /* ---------- state ---------- */
+  var totalSec = 25 * 60;     // duration of the current run
+  var shownSec = totalSec;    // what the digits show
+  var running = false;
+  var endAt = 0;
+  var ticker = null;
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+
+  var RING_LEN = 94.25;
+  function setProgress(p) {
+    var v = Math.max(0, Math.min(1, p));
+    ringBar.style.strokeDashoffset = String(RING_LEN * (1 - v));
+  }
+
+  function render(seconds, animate) {
+    var s = Math.max(0, Math.min(MAX_MIN * 60, Math.round(seconds)));
+    cardMin.set(Math.floor(s / 60), animate);
+    cardSec.set(s % 60, animate);
+    document.title = pad(Math.floor(s / 60)) + ":" + pad(s % 60) + " · Flip Timer";
+    setProgress(totalSec > 0 ? 1 - s / totalSec : 0);
+  }
+
+  function setStatus(text) { statusEl.textContent = text; }
+
+  function syncPresetButtons() {
+    var mins = Math.round(totalSec / 60);
+    Array.prototype.forEach.call(presetsEl.children, function (b) {
+      b.setAttribute("aria-pressed", String(!running && Number(b.dataset.min) === mins));
+    });
+  }
+
+  /* ---------- quote rotator ---------- */
+  var quoteEl = document.getElementById("quote");
+  var quoteText = document.getElementById("quoteText");
+  var quoteAuthor = document.getElementById("quoteAuthor");
+  var quoteTimer = null;
+  var quoteIdx = 0;
+  var order = QUOTES.map(function (_, i) { return i; });
+
+  function shuffled(list) {
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  order = shuffled(order);
+
+  function showQuote(i, animate) {
+    var q = QUOTES[i];
+    if (!animate) {
+      quoteText.textContent = q[0];
+      quoteAuthor.textContent = q[1];
+      return;
+    }
+    quoteEl.classList.add("is-out");          // fade + drift + blur out
+    setTimeout(function () {
+      quoteText.textContent = q[0];
+      quoteAuthor.textContent = q[1];
+      quoteEl.classList.remove("is-out");     // settle back in
+    }, 760);
+  }
+
+  function nextQuote() {
+    quoteIdx = (quoteIdx + 1) % order.length;
+    if (quoteIdx === 0) order = shuffled(order);
+    showQuote(order[quoteIdx], true);
+  }
+
+  function scheduleQuotes() {
+    clearInterval(quoteTimer);
+    quoteTimer = setInterval(nextQuote, 60000);   // one new quote every minute
+  }
+
+  /* ---------- timer ---------- */
+  function tick() {
+    var left = endAt - Date.now();
+    var secs = Math.ceil(left / 1000);
+    if (secs !== shownSec) {
+      shownSec = Math.max(0, secs);
+      render(shownSec, true);
+    }
+    if (left <= 0) finish();
+  }
+
+  function start() {
+    if (running) return;
+    if (shownSec <= 0) shownSec = totalSec;          // restart from full duration
+    endAt = Date.now() + shownSec * 1000;
+    running = true;
+    document.body.classList.add("running", "active");
+    document.body.classList.remove("done");
+    startBtn.textContent = "Pause";
+    sessionName.textContent = subject;
+    setStatus("Running");
+    clearInterval(ticker);
+    ticker = setInterval(tick, 100);
+    syncPresetButtons();
+    nextQuote();
+    scheduleQuotes();
+  }
+
+  function pause() {
+    if (!running) return;
+    running = false;
+    clearInterval(ticker);
+    shownSec = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+    document.body.classList.remove("running");
+    startBtn.textContent = shownSec > 0 ? "Resume" : "Start";
+    setStatus("Paused");
+    render(shownSec, false);
+    syncPresetButtons();
+  }
+
+  function reset(toSeconds) {
+    running = false;
+    clearInterval(ticker);
+    document.body.classList.remove("running", "done");
+    totalSec = typeof toSeconds === "number" ? toSeconds : totalSec;
+    shownSec = totalSec;
+    startBtn.textContent = "Start";
+    setStatus("Ready");
+    render(shownSec, true);
+    syncPresetButtons();
+  }
+
+  function back() {
+    reset(totalSec);
+    document.body.classList.remove("active");
+  }
+
+  function finish() {
+    running = false;
+    clearInterval(ticker);
+    document.body.classList.remove("running");
+    document.body.classList.add("done");
+    startBtn.textContent = "Restart";
+    setStatus("Time's up");
+    render(0, true);
+    chime();
+  }
+
+  /* ---------- sound ---------- */
+  var actx = null;
+  function chime() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!actx) actx = new Ctx();
+      if (actx.state === "suspended") actx.resume();
+      [0, 0.28, 0.56].forEach(function (offset) {
+        var t = actx.currentTime + offset;
+        var osc = actx.createOscillator();
+        var gain = actx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, t);
+        osc.frequency.exponentialRampToValueAtTime(1320, t + 0.08);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+        osc.connect(gain).connect(actx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+    } catch (e) { /* audio is a nicety, never break the timer */ }
+  }
+
+  /* ---------- subjects ---------- */
+  var SUBJECTS = ["Physics", "Chemistry", "Maths", "Computer Science"];
+  var subject = SUBJECTS[0];
+
+  function syncSubjects() {
+    Array.prototype.forEach.call(subjectsEl.children, function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.subject === subject));
+    });
+  }
+
+  SUBJECTS.forEach(function (name) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip subj";
+    b.dataset.subject = name;
+    b.textContent = name;
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", function () {
+      subject = name;                 // pick the subject...
+      syncSubjects();
+      reset(totalSec);                // ...and start the timer with it
+      start();
+    });
+    subjectsEl.appendChild(b);
+  });
+
+  /* ---------- preset buttons ---------- */
+  [1, 3, 5, 10, 15, 20, 30, 45, 60].forEach(function (min) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.dataset.min = String(min);
+    b.textContent = min === 60 ? "60 min" : min + " min";
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", function () {
+      reset(min * 60);
+      start();
+    });
+    presetsEl.appendChild(b);
+  });
+
+  /* ---------- fine tuning: tap the digit cards, or use arrow keys ---------- */
+  function nudge(delta) {
+    if (running || document.body.classList.contains("active")) return;
+    var next = Math.min(MAX_MIN * 60, Math.max(0, totalSec + delta));
+    reset(next);
+  }
+
+  function cardTap(delta) {
+    if (!document.body.classList.contains("active")) { nudge(delta); return; }
+    // in focus mode a tap on the digits pauses, resumes or restarts
+    if (running) pause();
+    else if (shownSec > 0) start();
+    else { reset(totalSec); start(); }
+  }
+
+  document.getElementById("cardMin").addEventListener("click", function () { cardTap(60); });
+  document.getElementById("cardSec").addEventListener("click", function () { cardTap(10); });
+  document.getElementById("cardMin").addEventListener("contextmenu", function (e) { e.preventDefault(); nudge(-60); });
+  document.getElementById("cardSec").addEventListener("contextmenu", function (e) { e.preventDefault(); nudge(-10); });
+
+  startBtn.addEventListener("click", function () {
+    if (running) pause();
+    else start();
+  });
+  resetBtn.addEventListener("click", function () { reset(totalSec); });
+  backBtn.addEventListener("click", back);
+
+  /* ---------- rotate to landscape ---------- */
+  var nativeLand = false;
+
+  function forceLandscape(on) {
+    document.body.classList.toggle("force-land", on);
+    rotateBtn.setAttribute("aria-pressed", String(on));
+    rotateBtn.setAttribute("aria-label", on ? "Back to portrait" : "Rotate to landscape");
+    rotateBtn.setAttribute("title", on ? "Back to portrait" : "Rotate to landscape");
+  }
+
+  function toggleRotate() {
+    if (nativeLand) {                       // phone was rotated by the system
+      nativeLand = false;
+      if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(function () {});
+      }
+      rotateBtn.setAttribute("aria-pressed", "false");
+      return;
+    }
+    if (document.body.classList.contains("force-land")) {
+      forceLandscape(false);
+      return;
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      var fs = document.documentElement.requestFullscreen
+        ? document.documentElement.requestFullscreen()
+        : Promise.resolve();
+      fs.then(function () { return screen.orientation.lock("landscape"); })
+        .then(function () {
+          // make sure the screen really turned: some browsers resolve the lock
+          // without rotating anything, so check the viewport before trusting it
+          return new Promise(function (resolve, reject) {
+            setTimeout(function () {
+              if (window.innerWidth > window.innerHeight) resolve();
+              else reject(new Error("no rotation"));
+            }, 450);
+          });
+        })
+        .then(function () {
+          nativeLand = true;
+          rotateBtn.setAttribute("aria-pressed", "true");
+        })
+        .catch(function () {
+          forceLandscape(true);             // rotate the page ourselves instead
+        });
+    } else {
+      forceLandscape(true);                 // e.g. iPhone Safari
+    }
+  }
+
+  rotateBtn.addEventListener("click", toggleRotate);
+
+  // if the phone is physically turned while we are faking landscape, hand the
+  // layout back to the real landscape rules
+  window.addEventListener("resize", function () {
+    if (document.body.classList.contains("force-land") && window.innerWidth > window.innerHeight) {
+      forceLandscape(false);
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.code === "Space" || e.key === " ") {
+      e.preventDefault();
+      if (running) pause(); else start();
+    } else if (e.key === "Escape") {
+      back();
+    } else if (e.key === "r" || e.key === "R") {
+      reset(totalSec);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault(); nudge(60);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault(); nudge(-60);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault(); nudge(10);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault(); nudge(-10);
+    }
+  });
+
+  /* ---------- boot ---------- */
+  var now = new Date();
+  todayEl.textContent =
+    now.getFullYear() + "/" + pad(now.getMonth() + 1) + "/" + pad(now.getDate());
+  render(shownSec, false);
+  syncPresetButtons();
+  syncSubjects();
+
+  // keep the clock honest if the tab was in the background
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && running) tick();
+  });
+
+  scheduleQuotes();
+  window.flipTimer = { start: start, pause: pause, reset: reset, render: render, nextQuote: nextQuote,
+                       subject: function (v) { subject = v; syncSubjects(); } };
+
+  // installable app: offline cache + full-screen launch (needs https or localhost)
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* offline mode is optional */ });
+    });
+  }
+})();
+</script>
+</body>
+</html>
